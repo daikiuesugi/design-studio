@@ -155,3 +155,14 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# DESIGN STUDIO
+node_modules/
+dist/
+DESIGN_STUDIO_*.zip
+.env
+.env.*
+*.dstudio
+*.dstask
+backups/
+private/
