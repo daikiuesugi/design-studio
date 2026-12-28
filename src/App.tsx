@@ -1,35 +1,85 @@
+import { useState } from 'react'
+import { REVISION } from 'three'
+import ThreeViewport from './ThreeViewport'
 function App() {
+  const [result, setResult] = useState<string[]>([])
+
+  function checkWebGL2() {
+    const canvas = document.createElement('canvas')
+    canvas.width = 16
+    canvas.height = 16
+
+    const gl = canvas.getContext('webgl2')
+
+    if (!gl) {
+      setResult(['WebGL2: 非対応または利用不可'])
+      return
+    }
+
+    const debug = gl.getExtension('WEBGL_debug_renderer_info')
+
+    const renderer = debug
+      ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL))
+      : '取得不可'
+
+    gl.clearColor(0, 1, 0, 1)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+
+    const pixel = new Uint8Array(4)
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+
+    const passed =
+      pixel[0] === 0 &&
+      pixel[1] === 255 &&
+      pixel[2] === 0 &&
+      pixel[3] === 255 &&
+      gl.getError() === gl.NO_ERROR
+
+    setResult([
+      'WebGL2: 対応',
+      `描画バッファ検証: ${passed ? '成功' : '失敗'}`,
+      `Three.js: r${REVISION}`,
+      `GPU Renderer: ${renderer}`,
+      `最大テクスチャサイズ: ${gl.getParameter(gl.MAX_TEXTURE_SIZE)}`,
+      `最大描画バッファサイズ: ${gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)}`,
+      `ブラウザ: ${navigator.userAgent}`,
+    ])
+
+    gl.getExtension('WEBGL_lose_context')?.loseContext()
+  }
+
   return (
     <main style={{
       minHeight: '100vh',
       background: '#111827',
       color: '#ffffff',
-      display: 'flex',
-      flexDirection: 'column',
-      alignItems: 'center',
-      justifyContent: 'center',
+      padding: '32px',
       fontFamily: 'sans-serif',
-      textAlign: 'center',
     }}>
-      <h1 style={{ fontSize: '48px' }}>
-        DESIGN STUDIO
-      </h1>
-
-      <p style={{ color: '#9ca3af', fontSize: '18px' }}>
-        Chromebook対応 統合型教育用Web CAD
+      <h1>DESIGN STUDIO</h1>
+      <p style={{ color: '#38bdf8' }}>
+        Phase 00.3 - WebGL2 / Three.js Test
       </p>
+      <button
+        onClick={checkWebGL2}
+        style={{
+          background: '#2563eb',
+          color: '#ffffff',
+          padding: '12px 24px',
+          border: 'none',
+          borderRadius: '8px',
+          cursor: 'pointer',
+        }}
+      >
+        WebGL2の対応状況を確認する
+      </button>
 
-      <p style={{ color: '#38bdf8', fontSize: '20px' }}>
-        Phase 00.2 - GitHub Pages Test
-      </p>
-
-      <p style={{ color: '#6b7280', fontSize: '14px' }}>
-        Version 0.0.1-dev.2
-      </p>
-
-      <p style={{ color: '#4ade80' }}>
-        Deployment Test Ready
-      </p>
+      <section style={{ marginTop: '24px' }}>
+        {result.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+      </section>
+            <ThreeViewport />
     </main>
   )
 }
