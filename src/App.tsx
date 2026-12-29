@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { REVISION } from 'three'
 import ThreeViewport from './ThreeViewport'
+import CadKernelTest from './CadKernelTest'
 function App() {
   const [result, setResult] = useState<string[]>([])
 
@@ -80,6 +81,7 @@ function App() {
         ))}
       </section>
             <ThreeViewport />
+            <CadKernelTest />
     </main>
   )
 }
