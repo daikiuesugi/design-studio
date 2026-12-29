@@ -1,5 +1,6 @@
 
 import initOpenCascade from 'replicad-opencascadejs'
+import { createCadMesh, type CadMeshData } from './cadMesh'
 import {
   testUnion,
   testCut,
@@ -15,7 +16,10 @@ import {
 } from 'replicad'
 
 const worker = self as unknown as {
-  postMessage: (message: object) => void
+ postMessage: (
+  message: object,
+  transfer?: ArrayBuffer[],
+) => void
   onmessage: ((event: MessageEvent<{ type: string }>) => void) | null
 }
 
@@ -105,6 +109,10 @@ function testShape(kind: 'box' | 'cylinder') {
         dimensionsPassed,
         volumePassed,
         passed: dimensionsPassed && volumePassed,
+        mesh:
+  dimensionsPassed && volumePassed
+    ? createCadMesh(shape, volume)
+    : undefined,
       }
     } finally {
       boundingBox.delete()
@@ -113,7 +121,22 @@ function testShape(kind: 'box' | 'cylinder') {
     shape.delete()
   }
 }
+function postMeshResult(
+  result: object & { mesh?: CadMeshData },
+) {
+  const mesh = result.mesh
 
+  const transfer = mesh
+    ? [
+        mesh.positions.buffer,
+        mesh.normals.buffer,
+        mesh.indices.buffer,
+        mesh.edges.buffer,
+      ]
+    : []
+
+  worker.postMessage(result, transfer)
+}
 worker.onmessage = (event) => {
   const type = event.data.type
 
@@ -128,15 +151,15 @@ worker.onmessage = (event) => {
           duration,
         })
       } else if (type === 'box') {
-        worker.postMessage(testShape('box'))
+        postMeshResult(testShape('box'))
       } else if (type === 'cylinder') {
-  worker.postMessage(testShape('cylinder'))
+  postMeshResult(testShape('cylinder'))
 } else if (type === 'union') {
-  worker.postMessage(testUnion())
+  postMeshResult(testUnion())
 } else if (type === 'cut') {
-  worker.postMessage(testCut())
+  postMeshResult(testCut())
 } else if (type === 'fillet') {
-  worker.postMessage(testFillet())
+  postMeshResult(testFillet())
 } else if (type === 'failure') {
   worker.postMessage(testFailureRecovery())
 }

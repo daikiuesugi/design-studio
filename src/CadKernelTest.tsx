@@ -1,5 +1,6 @@
 
 import { useEffect, useRef, useState } from 'react'
+import type { CadMeshData } from './cadMesh'
 
 type TestKind =
   | 'box'
@@ -34,9 +35,11 @@ type KernelMessage =
       dimensionsPassed: boolean
       volumePassed: boolean
       passed: boolean
+      mesh?: CadMeshData
     }
   | {
       type: 'union-result' | 'cut-result' | 'fillet-result'
+      mesh?: CadMeshData
       success: true
       volume: number
       expectedVolume: number
@@ -133,8 +136,67 @@ function createEmptyResults(): Record<TestKind, TestResult> {
     failure: { lines: [], passed: null },
   }
 }
+function isMeshTransferValid(mesh: CadMeshData): boolean {
+  return (
+    mesh.positions instanceof Float32Array &&
+    mesh.normals instanceof Float32Array &&
+    mesh.indices instanceof Uint32Array &&
+    mesh.edges instanceof Float32Array &&
+    mesh.positions.length === mesh.vertexCount * 3 &&
+    mesh.normals.length === mesh.positions.length &&
+    mesh.indices.length === mesh.triangleCount * 3 &&
+    mesh.edges.length === mesh.edgeSegmentCount * 6
+  )
+}
 
-export default function CadKernelTest() {
+function isMeshVerified(mesh?: CadMeshData): boolean {
+  return Boolean(
+    mesh &&
+    isMeshTransferValid(mesh) &&
+    mesh.accuracy.passed
+  )
+}
+
+function meshResultLines(
+  mesh?: CadMeshData,
+): string[] {
+  if (!mesh) {
+    return ['メッシュデータ: 未受信']
+  }
+
+  const transferPassed = isMeshTransferValid(mesh)
+
+  const bytes =
+    mesh.positions.byteLength +
+    mesh.normals.byteLength +
+    mesh.indices.byteLength +
+    mesh.edges.byteLength
+
+  return [
+    `メッシュ変換時間: ${mesh.meshDuration.toFixed(2)} ms`,
+    `頂点数: ${mesh.vertexCount}`,
+    `三角形数: ${mesh.triangleCount}`,
+    `輪郭線分数: ${mesh.edgeSegmentCount}`,
+    `CAD面グループ数: ${mesh.faceGroups.length}`,
+    `CAD辺グループ数: ${mesh.edgeGroups.length}`,
+    `描画用バッファ容量: ${(bytes / 1024).toFixed(2)} KB`,
+    `メッシュ転送検証: ${transferPassed ? '合格' : '不合格'}`,
+    `メッシュ近似体積: ${mesh.accuracy.meshVolume.toFixed(6)} mm³`,
+    `メッシュ体積誤差: ${mesh.accuracy.volumeError.toFixed(6)} mm³`,
+    `メッシュ体積誤差率: ${mesh.accuracy.volumeErrorPercent.toFixed(6)} %`,
+    `外接範囲最大誤差: ${mesh.accuracy.boundsError.toFixed(6)} mm`,
+    `メッシュ寸法精度: ${mesh.accuracy.boundsPassed ? '合格' : '不合格'}`,
+    `メッシュ体積精度: ${mesh.accuracy.volumePassed ? '合格' : '不合格'}`,
+    `メッシュ精度検証: ${mesh.accuracy.passed ? '合格' : '不合格'}`,
+  ]
+}
+type CadKernelTestProps = {
+  onMesh: (mesh: CadMeshData) => void
+}
+
+export default function CadKernelTest({
+  onMesh,
+}: CadKernelTestProps) {
   const workerRef = useRef<Worker | null>(null)
   const timeoutRef = useRef<number | null>(null)
   const pendingTestRef = useRef<TestKind | null>(null)
@@ -261,6 +323,8 @@ export default function CadKernelTest() {
                   `直径（Y方向）: ${data.depth.toFixed(6)} mm`,
                 ]
 
+          const passed = data.passed && isMeshVerified(data.mesh)
+
           updateTestResult(
             kind,
             [
@@ -274,10 +338,15 @@ export default function CadKernelTest() {
               `寸法検証: ${data.dimensionsPassed ? '合格' : '不合格'}`,
               `体積検証: ${data.volumePassed ? '合格' : '不合格'}`,
               `暫定1秒目標: ${data.duration <= 1000 ? '達成' : '未達成'}`,
-              `総合判定: ${data.passed ? '合格' : '不合格'}`,
+              ...meshResultLines(data.mesh),
+              `総合判定: ${passed ? '合格' : '不合格'}`,
             ],
-            data.passed,
+            passed,
           )
+
+          if (passed && data.mesh) {
+            onMesh(data.mesh)
+          }
 
           pendingTestRef.current = null
           setStatus('ready')
@@ -292,6 +361,8 @@ export default function CadKernelTest() {
       : data.type === 'cut-result'
         ? 'cut'
         : 'fillet'
+
+  const passed = data.passed && isMeshVerified(data.mesh)
 
   updateTestResult(
     kind,
@@ -310,10 +381,15 @@ export default function CadKernelTest() {
               `ソリッド数検証: ${data.solidCountPassed ? '合格' : '不合格'}`,
               `体積検証: ${data.volumePassed ? '合格' : '不合格'}`,
               `暫定3秒目標: ${data.performancePassed ? '達成' : '未達成'}`,
-              `総合判定: ${data.passed ? '合格' : '不合格'}`,
+              ...meshResultLines(data.mesh),
+              `総合判定: ${passed ? '合格' : '不合格'}`,
             ],
-            data.passed,
+            passed,
           )
+
+          if (passed && data.mesh) {
+            onMesh(data.mesh)
+          }
 
           pendingTestRef.current = null
           setStatus('ready')
@@ -411,7 +487,7 @@ export default function CadKernelTest() {
       <h2>CAD形状計算エンジン検証</h2>
 
       <p style={{ color: '#94a3b8' }}>
-        Phase 00.4 / 00.5 - OpenCascade / WebAssembly
+        Phase 00.4 / 00.5 / 00.6 - OpenCascade / WebAssembly / Three.js
       </p>
 
       <button

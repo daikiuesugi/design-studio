@@ -2,9 +2,21 @@ import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 
-export default function ThreeViewport() {
+import type { CadMeshData } from './cadMesh'
+import { createCadRenderModel } from './cadRenderModel'
+
+type ThreeViewportProps = {
+  mesh?: CadMeshData | null
+}
+
+export default function ThreeViewport({
+  mesh = null,
+}: ThreeViewportProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const benchmarkRef = useRef<(() => void) | null>(null)
+  const updateModelRef = useRef<
+    ((data: CadMeshData | null) => void) | null
+  >(null)
 
   const [running, setRunning] = useState(false)
   const [results, setResults] = useState<string[]>([])
@@ -74,6 +86,17 @@ export default function ThreeViewport() {
     const grid = new THREE.GridHelper(
       10, 10, 0x64748b, 0x475569
     )
+    // グリッドをCADモデルより先に描画する
+    grid.renderOrder = -1
+
+    const gridMaterials = Array.isArray(grid.material)
+      ? grid.material
+      : [grid.material]
+
+    for (const gridMaterial of gridMaterials) {
+      gridMaterial.depthWrite = false
+    }
+
     scene.add(grid)
 
     const axes = new THREE.AxesHelper(3)
@@ -122,13 +145,125 @@ export default function ThreeViewport() {
     // 性能計測
     let frameId: number | null = null
 
+    let cadModel: ReturnType<typeof createCadRenderModel> | null = null
+    let displayedMesh: CadMeshData | null = null
+
+    const modelCenter = new THREE.Vector3(0, 0.5, 0)
+    let orbitRadius = 6
+    let orbitHeight = 2.5
+
+    function updateModel(data: CadMeshData | null) {
+      if (data === displayedMesh) return
+
+      const nextModel = data
+        ? createCadRenderModel(data)
+        : null
+
+      if (frameId !== null) {
+        cancelAnimationFrame(frameId)
+        frameId = null
+        controls.enabled = true
+        setRunning(false)
+      }
+
+      setResults([])
+
+      if (cadModel) {
+        scene.remove(cadModel.group)
+        cadModel.dispose()
+      }
+
+      cadModel = nextModel
+      displayedMesh = data
+      cube.visible = cadModel === null
+
+      if (cadModel) {
+        scene.add(cadModel.group)
+
+        const bounds = new THREE.Box3()
+          .setFromObject(cadModel.group)
+
+        const sphere = bounds.getBoundingSphere(
+          new THREE.Sphere()
+        )
+
+        const radius = Math.max(sphere.radius, 0.001)
+
+        modelCenter.copy(sphere.center)
+
+        const halfFov = THREE.MathUtils.degToRad(
+          camera.fov / 2
+        )
+
+        const horizontalFov = Math.atan(
+          Math.tan(halfFov) * camera.aspect
+        )
+
+        const distance =
+          radius /
+          Math.sin(Math.min(halfFov, horizontalFov)) *
+          1.15
+
+        const direction = new THREE.Vector3(
+          1, 0.75, 1.2
+        ).normalize()
+
+        camera.position.copy(modelCenter).addScaledVector(
+          direction, distance
+        )
+
+        camera.near = Math.max(radius / 1000, 0.001)
+        camera.far = Math.max(distance * 100, 1000)
+
+        controls.minDistance = Math.max(radius * 0.1, 0.01)
+        controls.maxDistance = Math.max(distance * 20, 80)
+
+        orbitRadius = distance * 0.9
+        orbitHeight = distance * 0.42
+
+        const horizontalExtent = Math.max(
+          Math.abs(bounds.min.x),
+          Math.abs(bounds.max.x),
+          Math.abs(bounds.min.z),
+          Math.abs(bounds.max.z),
+          1,
+        )
+
+        grid.scale.setScalar(
+          Math.max(1, Math.ceil(horizontalExtent / 5 * 1.2))
+        )
+
+        axes.rotation.x = -Math.PI / 2
+        axes.scale.setScalar(Math.max(1, radius / 3))
+      } else {
+        modelCenter.set(0, 0.5, 0)
+        camera.position.set(4, 3, 5)
+        camera.near = 0.1
+        camera.far = 1000
+        controls.minDistance = 1.5
+        controls.maxDistance = 80
+        orbitRadius = 6
+        orbitHeight = 2.5
+        grid.scale.setScalar(1)
+        axes.scale.setScalar(1)
+        axes.rotation.set(0, 0, 0)
+      }
+
+      camera.updateProjectionMatrix()
+      controls.target.copy(modelCenter)
+      controls.update()
+      render()
+    }
+
+    updateModelRef.current = updateModel
+
     function startBenchmark() {
       if (frameId !== null) return
 
       setRunning(true)
       setResults(['描画性能を計測しています...'])
 
-      controls.target.set(0, 0.5, 0)
+      controls.target.copy(modelCenter)
       controls.enabled = false
 
       let startTime: number | null = null
@@ -146,12 +281,12 @@ export default function ThreeViewport() {
         const angle = elapsed * 0.001
 
         camera.position.set(
-          Math.cos(angle) * 6,
-          3,
-          Math.sin(angle) * 6
+          modelCenter.x + Math.cos(angle) * orbitRadius,
+          modelCenter.y + orbitHeight,
+          modelCenter.z + Math.sin(angle) * orbitRadius
         )
 
-        camera.lookAt(0, 0.5, 0)
+        camera.lookAt(modelCenter)
         render()
 
         // 最初の1秒はウォームアップ
@@ -237,6 +372,13 @@ export default function ThreeViewport() {
       }
 
       benchmarkRef.current = null
+      updateModelRef.current = null
+
+      if (cadModel) {
+        scene.remove(cadModel.group)
+        cadModel.dispose()
+        cadModel = null
+      }
 
       document.removeEventListener(
         'visibilitychange', handleVisibility
@@ -253,6 +395,10 @@ export default function ThreeViewport() {
       renderer.domElement.remove()
     }
   }, [])
+
+  useEffect(() => {
+    updateModelRef.current?.(mesh)
+  }, [mesh])
 
   return (
     <section>

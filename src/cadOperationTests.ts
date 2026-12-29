@@ -1,3 +1,4 @@
+import { createCadMesh } from './cadMesh'
 
 import {
   getOC,
@@ -99,7 +100,7 @@ export function testUnion() {
         return {
           type: 'union-result',
           success: true,
-          ...checkOperationResult(
+          ...checkOperationResultWithMesh(
             result,
             expectedVolume,
             duration,
@@ -153,7 +154,7 @@ export function testCut() {
         return {
           type: 'cut-result',
           success: true,
-          ...checkOperationResult(
+          ...checkOperationResultWithMesh(
             result,
             expectedVolume,
             duration,
@@ -209,7 +210,7 @@ export function testFillet() {
       return {
         type: 'fillet-result',
         success: true,
-        ...checkOperationResult(
+        ...checkOperationResultWithMesh(
           result,
           expectedVolume,
           duration,
@@ -339,5 +340,24 @@ let cutMessage: string
     }
   } finally {
     base.delete()
+  }
+}
+
+function checkOperationResultWithMesh(
+  shape: Shape3D,
+  expectedVolume: number,
+  duration: number,
+) {
+  const result = checkOperationResult(
+    shape,
+    expectedVolume,
+    duration,
+  )
+
+  return {
+    ...result,
+    mesh: result.passed
+      ? createCadMesh(shape, result.volume)
+      : undefined,
   }
 }

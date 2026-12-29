@@ -1,8 +1,11 @@
+import type { CadMeshData } from './cadMesh'
 import { useState } from 'react'
 import { REVISION } from 'three'
 import ThreeViewport from './ThreeViewport'
 import CadKernelTest from './CadKernelTest'
 function App() {
+  const [cadMesh, setCadMesh] = useState<CadMeshData | null>(null)
+
   const [result, setResult] = useState<string[]>([])
 
   function checkWebGL2() {
@@ -80,8 +83,8 @@ function App() {
           <p key={line}>{line}</p>
         ))}
       </section>
-            <ThreeViewport />
-            <CadKernelTest />
+            <ThreeViewport mesh={cadMesh} />
+            <CadKernelTest onMesh={setCadMesh} />
     </main>
   )
 }
