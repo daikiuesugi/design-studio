@@ -1,15 +1,19 @@
 
 import { useEffect, useRef, useState } from 'react'
 
-type ShapeKind = 'box' | 'cylinder'
-
+type TestKind =
+  | 'box'
+  | 'cylinder'
+  | 'union'
+  | 'cut'
+  | 'fillet'
+  | 'failure'
 type Status =
   | 'idle'
   | 'loading'
   | 'ready'
-  | 'testing-box'
-  | 'testing-cylinder'
   | 'error'
+  | `testing-${TestKind}`
 
 type KernelMessage =
   | {
@@ -29,6 +33,35 @@ type KernelMessage =
       duration: number
       dimensionsPassed: boolean
       volumePassed: boolean
+      passed: boolean
+    }
+  | {
+      type: 'union-result' | 'cut-result' | 'fillet-result'
+      success: true
+      volume: number
+      expectedVolume: number
+      volumeError: number
+      duration: number
+      valid: boolean
+      solidCount: number
+      volumePassed: boolean
+      solidCountPassed: boolean
+      performancePassed: boolean
+      passed: boolean
+    }
+     | {
+      type: 'failure-result'
+      success: true
+      invalidFilletRejected: boolean
+      emptyCutRejected: boolean
+      filletMessage: string
+      cutMessage: string
+      originalVolume: number
+      originalValid: boolean
+      originalPreserved: boolean
+      recoveryPassed: boolean
+      recoveryVolume: number
+      recoveryDuration: number
       passed: boolean
     }
   | {
@@ -64,26 +97,55 @@ const shapeTests = [
     description: '半径15mm × 高さ40mm',
     button: '円柱を生成する',
   },
+    {
+    kind: 'union' as const,
+    title: '結合演算テスト（Union）',
+    description: '20mm角の立方体2個を10mm重ねて結合',
+    button: '結合演算を実行する',
+  },
+  {
+    kind: 'cut' as const,
+    title: '切削演算テスト（Cut）',
+    description: '40 × 40 × 20mmの直方体に直径10mmの貫通穴を作成',
+    button: '切削演算を実行する',
+  },
+    {
+    kind: 'fillet' as const,
+    title: 'フィレット演算テスト（Fillet）',
+    description: '20mm角の立方体の全12辺を半径2mmで丸める',
+    button: 'フィレット演算を実行する',
+  },
+  {
+    kind: 'failure' as const,
+    title: '異常系・復旧テスト',
+    description: '異常な加工結果の拒否・元の形状の維持・再演算を検証',
+    button: '異常系テストを実行する',
+  },
 ]
+
+function createEmptyResults(): Record<TestKind, TestResult> {
+  return {
+    box: { lines: [], passed: null },
+    cylinder: { lines: [], passed: null },
+    union: { lines: [], passed: null },
+    cut: { lines: [], passed: null },
+    fillet: { lines: [], passed: null },
+    failure: { lines: [], passed: null },
+  }
+}
 
 export default function CadKernelTest() {
   const workerRef = useRef<Worker | null>(null)
   const timeoutRef = useRef<number | null>(null)
-  const pendingShapeRef = useRef<ShapeKind | null>(null)
+  const pendingTestRef = useRef<TestKind | null>(null)
 
   const [status, setStatus] = useState<Status>('idle')
   const [results, setResults] = useState<string[]>([])
+  const [testResults, setTestResults] = useState(
+    createEmptyResults,
+  )
 
-  const [shapeResults, setShapeResults] = useState<
-    Record<ShapeKind, TestResult>
-  >({
-    box: { lines: [], passed: null },
-    cylinder: { lines: [], passed: null },
-  })
-
-  const isTesting =
-    status === 'testing-box' ||
-    status === 'testing-cylinder'
+  const isTesting = status.startsWith('testing-')
 
   useEffect(() => {
     return () => {
@@ -102,12 +164,12 @@ export default function CadKernelTest() {
     }
   }
 
-  function updateShapeResult(
-    kind: ShapeKind,
+  function updateTestResult(
+    kind: TestKind,
     lines: string[],
     passed: boolean | null,
   ) {
-    setShapeResults((previous) => ({
+    setTestResults((previous) => ({
       ...previous,
       [kind]: { lines, passed },
     }))
@@ -116,17 +178,17 @@ export default function CadKernelTest() {
   function fail(message: string) {
     clearTimer()
 
-    const kind = pendingShapeRef.current
+    const kind = pendingTestRef.current
 
     if (kind !== null) {
-      updateShapeResult(
+      updateTestResult(
         kind,
-        ['形状生成: 失敗', message],
+        ['処理: 失敗', message],
         false,
       )
     }
 
-    pendingShapeRef.current = null
+    pendingTestRef.current = null
 
     workerRef.current?.terminate()
     workerRef.current = null
@@ -142,16 +204,11 @@ export default function CadKernelTest() {
     workerRef.current?.terminate()
     clearTimer()
 
-    pendingShapeRef.current = null
+    pendingTestRef.current = null
 
     setStatus('loading')
     setResults(['CAD計算エンジンを起動しています...'])
-
-    setShapeResults({
-      box: { lines: [], passed: null },
-      cylinder: { lines: [], passed: null },
-    })
-
+    setTestResults(createEmptyResults())
 
     try {
       const worker = new Worker(
@@ -204,7 +261,7 @@ export default function CadKernelTest() {
                   `直径（Y方向）: ${data.depth.toFixed(6)} mm`,
                 ]
 
-          updateShapeResult(
+          updateTestResult(
             kind,
             [
               '形状生成: 成功',
@@ -222,11 +279,70 @@ export default function CadKernelTest() {
             data.passed,
           )
 
-          pendingShapeRef.current = null
+          pendingTestRef.current = null
           setStatus('ready')
-        } else if (data.type === 'error') {
-          fail(data.message)
-        }
+        } else if (
+  data.type === 'union-result' ||
+  data.type === 'cut-result' ||
+  data.type === 'fillet-result'
+) {
+  const kind =
+    data.type === 'union-result'
+      ? 'union'
+      : data.type === 'cut-result'
+        ? 'cut'
+        : 'fillet'
+
+  updateTestResult(
+    kind,
+    [
+      kind === 'union'
+        ? '結合演算: 成功'
+        : kind === 'cut'
+          ? '切削演算: 成功'
+          : 'フィレット演算: 成功',
+              `計算体積: ${data.volume.toFixed(6)} mm³`,
+              `理論体積: ${data.expectedVolume.toFixed(6)} mm³`,
+              `体積誤差: ${data.volumeError.toFixed(9)} mm³`,
+              `演算時間: ${data.duration.toFixed(2)} ms`,
+              `B-rep形状検証: ${data.valid ? '合格' : '不合格'}`,
+              `ソリッド数: ${data.solidCount}`,
+              `ソリッド数検証: ${data.solidCountPassed ? '合格' : '不合格'}`,
+              `体積検証: ${data.volumePassed ? '合格' : '不合格'}`,
+              `暫定3秒目標: ${data.performancePassed ? '達成' : '未達成'}`,
+              `総合判定: ${data.passed ? '合格' : '不合格'}`,
+            ],
+            data.passed,
+          )
+
+          pendingTestRef.current = null
+          setStatus('ready')
+
+} else if (data.type === 'failure-result') {
+  updateTestResult(
+    'failure',
+    [
+      `過大フィレットの拒否: ${data.invalidFilletRejected ? '合格' : '不合格'}`,
+      `フィレット処理結果: ${data.filletMessage}`,
+      `空形状の拒否: ${data.emptyCutRejected ? '合格' : '不合格'}`,
+      `切削処理結果: ${data.cutMessage}`,
+      `元の形状の体積: ${data.originalVolume.toFixed(6)} mm³`,
+      `元のB-rep形状検証: ${data.originalValid ? '合格' : '不合格'}`,
+      `元の形状の維持: ${data.originalPreserved ? '合格' : '不合格'}`,
+      `復旧後の体積: ${data.recoveryVolume.toFixed(6)} mm³`,
+      `復旧後の演算時間: ${data.recoveryDuration.toFixed(2)} ms`,
+      `復旧後の正常演算: ${data.recoveryPassed ? '合格' : '不合格'}`,
+      `総合判定: ${data.passed ? '合格' : '不合格'}`,
+    ],
+    data.passed,
+  )
+
+  pendingTestRef.current = null
+  setStatus('ready')
+} else if (data.type === 'error') {
+  fail(data.message)
+}
+
       }
 
       worker.onerror = (event) => {
@@ -251,24 +367,20 @@ export default function CadKernelTest() {
     }
   }
 
-  function generateShape(kind: ShapeKind) {
+  function runTest(kind: TestKind) {
     const worker = workerRef.current
 
     if (!worker || status !== 'ready') return
 
     clearTimer()
 
-    pendingShapeRef.current = kind
+    pendingTestRef.current = kind
 
-    setStatus(
-      kind === 'box'
-        ? 'testing-box'
-        : 'testing-cylinder',
-    )
+    setStatus(`testing-${kind}`)
 
-    updateShapeResult(
+    updateTestResult(
       kind,
-      ['形状を生成しています...'],
+      ['形状を計算しています...'],
       null,
     )
 
@@ -299,11 +411,11 @@ export default function CadKernelTest() {
       <h2>CAD形状計算エンジン検証</h2>
 
       <p style={{ color: '#94a3b8' }}>
-        Phase 00.4 - OpenCascade / WebAssembly
+        Phase 00.4 / 00.5 - OpenCascade / WebAssembly
       </p>
 
       <button
-       onClick={(event) => initializeKernel(event.timeStamp)}
+        onClick={(event) => initializeKernel(event.timeStamp)}
         disabled={
           status === 'loading' ||
           status === 'ready' ||
@@ -337,7 +449,7 @@ export default function CadKernelTest() {
       </div>
 
       {shapeTests.map((test) => {
-        const result = shapeResults[test.kind]
+        const result = testResults[test.kind]
 
         const running =
           status === `testing-${test.kind}`
@@ -358,7 +470,7 @@ export default function CadKernelTest() {
             </p>
 
             <button
-              onClick={() => generateShape(test.kind)}
+              onClick={() => runTest(test.kind)}
               disabled={status !== 'ready'}
               style={{
                 ...buttonStyle,

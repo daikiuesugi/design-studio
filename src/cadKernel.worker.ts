@@ -1,5 +1,11 @@
 
 import initOpenCascade from 'replicad-opencascadejs'
+import {
+  testUnion,
+  testCut,
+  testFillet,
+  testFailureRecovery,
+} from './cadOperationTests'
 import wasmUrl from 'replicad-opencascadejs/wasm?url'
 import {
   setOC,
@@ -124,8 +130,16 @@ worker.onmessage = (event) => {
       } else if (type === 'box') {
         worker.postMessage(testShape('box'))
       } else if (type === 'cylinder') {
-        worker.postMessage(testShape('cylinder'))
-      }
+  worker.postMessage(testShape('cylinder'))
+} else if (type === 'union') {
+  worker.postMessage(testUnion())
+} else if (type === 'cut') {
+  worker.postMessage(testCut())
+} else if (type === 'fillet') {
+  worker.postMessage(testFillet())
+} else if (type === 'failure') {
+  worker.postMessage(testFailureRecovery())
+}
     } catch (error: unknown) {
       worker.postMessage({
         type: 'error',
