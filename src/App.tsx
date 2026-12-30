@@ -89,6 +89,31 @@ function App() {
             <ProjectStorageTest />
       <SketchConstraintTest />
       <CadKernelTest onMesh={setCadMesh} />
+
+      <footer
+        style={{
+          marginTop: '32px',
+          padding: '20px',
+          borderTop: '1px solid #475569',
+          color: '#94a3b8',
+          fontSize: '14px',
+        }}
+      >
+        <h3>DESIGN STUDIOについて</h3>
+
+        {import.meta.env.PROD ? (
+          <a
+            href={import.meta.env.BASE_URL + 'third-party/index.html'}
+            style={{ color: '#7dd3fc' }}
+          >
+            オープンソースライセンス・第三者通知
+          </a>
+        ) : (
+          <p>
+            ライセンス情報は本番用プレビューで確認できます。
+          </p>
+        )}
+      </footer>
     </main>
   )
 }

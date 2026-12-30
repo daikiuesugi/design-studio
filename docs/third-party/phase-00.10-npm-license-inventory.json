@@ -1,0 +1,170 @@
+[
+  {
+    "name": "react",
+    "version": "19.3.1",
+    "declaredLicense": "MIT",
+    "repository": {
+      "type": "git",
+      "url": "https://github.com/react/react.git",
+      "directory": "packages/react"
+    },
+    "licenseFiles": [
+      {
+        "path": "docs/third-party/licenses/react@19.3.1/LICENSE",
+        "bytes": 1088,
+        "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93"
+      }
+    ]
+  },
+  {
+    "name": "react-dom",
+    "version": "19.3.1",
+    "declaredLicense": "MIT",
+    "repository": {
+      "type": "git",
+      "url": "https://github.com/react/react.git",
+      "directory": "packages/react-dom"
+    },
+    "licenseFiles": [
+      {
+        "path": "docs/third-party/licenses/react-dom@19.3.1/LICENSE",
+        "bytes": 1088,
+        "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93"
+      }
+    ]
+  },
+  {
+    "name": "scheduler",
+    "version": "0.28.0",
+    "declaredLicense": "MIT",
+    "repository": {
+      "type": "git",
+      "url": "https://github.com/react/react.git",
+      "directory": "packages/scheduler"
+    },
+    "licenseFiles": [
+      {
+        "path": "docs/third-party/licenses/scheduler@0.28.0/LICENSE",
+        "bytes": 1088,
+        "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93"
+      }
+    ]
+  },
+  {
+    "name": "three",
+    "version": "0.188.0",
+    "declaredLicense": "MIT",
+    "repository": {
+      "type": "git",
+      "url": "https://github.com/mrdoob/three.js"
+    },
+    "licenseFiles": [
+      {
+        "path": "docs/third-party/licenses/three@0.188.0/LICENSE",
+        "bytes": 1081,
+        "sha256": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc"
+      }
+    ]
+  },
+  {
+    "name": "replicad",
+    "version": "1.2.2",
+    "declaredLicense": "MIT",
+    "repository": null,
+    "licenseFiles": [
+      {
+        "path": "docs/third-party/licenses/replicad@1.2.2/LICENSE",
+        "bytes": 1063,
+        "sha256": "7a3c098c1cf5d8de05efa0b930e7c8398c221da2a59032b617057fb7f122cf70"
+      }
+    ]
+  },
+  {
+    "name": "replicad-opencascadejs",
+    "version": "1.2.1",
+    "declaredLicense": "LGPL-2.1-only",
+    "repository": null,
+    "licenseFiles": [
+      {
+        "path": "docs/third-party/licenses/replicad-opencascadejs@1.2.1/LICENSE",
+        "bytes": 26526,
+        "sha256": "20c17d8b8c48a600800dfd14f95d5cb9ff47066a9641ddeab48dc54aec96e331"
+      }
+    ]
+  },
+  {
+    "name": "@salusoft89/planegcs",
+    "version": "1.3.0",
+    "declaredLicense": "LGPL-2.0-or-later",
+    "repository": "github:Salusoft89/planegcs",
+    "licenseFiles": [
+      {
+        "path": "docs/third-party/licenses/@salusoft89__planegcs@1.3.0/LICENSE",
+        "bytes": 26526,
+        "sha256": "20c17d8b8c48a600800dfd14f95d5cb9ff47066a9641ddeab48dc54aec96e331"
+      }
+    ]
+  },
+  {
+    "name": "fflate",
+    "version": "0.8.4",
+    "declaredLicense": "MIT",
+    "repository": "https://github.com/101arrowz/fflate",
+    "licenseFiles": [
+      {
+        "path": "docs/third-party/licenses/fflate@0.8.4/LICENSE",
+        "bytes": 1069,
+        "sha256": "0a1df3a083d0c010560aa342e87959c8c1070e6fd54545741f083f22d0c8b551"
+      }
+    ]
+  },
+  {
+    "name": "flatbush",
+    "version": "4.10.0",
+    "declaredLicense": "ISC",
+    "repository": {
+      "type": "git",
+      "url": "git+https://github.com/mourner/flatbush.git"
+    },
+    "licenseFiles": [
+      {
+        "path": "docs/third-party/licenses/flatbush@4.10.0/LICENSE",
+        "bytes": 750,
+        "sha256": "08a9d45b1300baf1925a966bcbec26cf9bd4137883d96b79089cba2c72d872bc"
+      }
+    ]
+  },
+  {
+    "name": "opentype.js",
+    "version": "2.0.0",
+    "declaredLicense": "MIT",
+    "repository": {
+      "type": "git",
+      "url": "git://github.com/opentypejs/opentype.js.git"
+    },
+    "licenseFiles": [
+      {
+        "path": "docs/third-party/licenses/opentype.js@2.0.0/LICENSE",
+        "bytes": 1085,
+        "sha256": "a5b87c9bc191e7f9c06b07bd7cbbed3ed846dfdb50e859484b2c245aa1ab2e61"
+      }
+    ]
+  },
+  {
+    "name": "@types/opentype.js",
+    "version": "1.3.10",
+    "declaredLicense": "MIT",
+    "repository": {
+      "type": "git",
+      "url": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+      "directory": "types/opentype.js"
+    },
+    "licenseFiles": [
+      {
+        "path": "docs/third-party/licenses/@types__opentype.js@1.3.10/LICENSE",
+        "bytes": 1141,
+        "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+      }
+    ]
+  }
+]

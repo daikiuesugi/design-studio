@@ -1,3 +1,7 @@
+import { exportStlFixture } from './cadStlExport'
+import { exportStepFixture } from './cadStepExport'
+import { validateBinaryStl } from './stlValidation'
+import { runStlValidationTests } from './stlValidationTests'
 import { runCadStressTest } from './cadStressTest'
 import { createCadMemoryTracker } from './cadMemoryMetrics'
 
@@ -193,6 +197,70 @@ worker.onmessage = (event) => {
   postMeshResult(testCut())
 } else if (type === 'fillet') {
   postMeshResult(testFillet())
+} else if (
+  type === 'stl-cube' ||
+  type === 'stl-hole-plate'
+) {
+  const kind =
+    type === 'stl-cube'
+      ? 'cube'
+      : 'hole-plate'
+
+  const result = await exportStlFixture(kind)
+
+  const validationStart = performance.now()
+
+  const validation = validateBinaryStl(
+    result.buffer,
+    result.spec,
+  )
+
+  const validationDuration =
+    performance.now() - validationStart
+
+  const negativeTests =
+    kind === 'cube' && validation.passed
+      ? runStlValidationTests(
+          result.buffer,
+          result.spec,
+        )
+      : null
+
+  postResult(
+    {
+      type: 'stl-result',
+      success: true,
+      ...result,
+      validation,
+      validationDuration,
+      negativeTests,
+      passed:
+        result.brep.passed &&
+        validation.passed &&
+        (kind !== 'cube' ||
+          negativeTests?.passed === true),
+    },
+    [result.buffer],
+  )
+} else if (
+  type === 'step-cube' ||
+  type === 'step-hole-plate'
+) {
+  const kind =
+    type === 'step-cube'
+      ? 'cube'
+      : 'hole-plate'
+
+  const result = await exportStepFixture(kind)
+
+  postResult(
+    {
+      type: 'step-result',
+      success: true,
+      ...result,
+    },
+    [result.buffer],
+  )
 } else if (type === 'stress' || type === 'stress-long') {
   const tracker = memoryTracker
 

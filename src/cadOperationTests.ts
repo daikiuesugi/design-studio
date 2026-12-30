@@ -8,7 +8,7 @@ import {
   type Shape3D,
 } from 'replicad'
 
-function validateShape(shape: Shape3D) {
+export function validateShape(shape: Shape3D) {
   const oc = getOC()
 
   const analyzer = new oc.BRepCheck_Analyzer(
@@ -25,7 +25,7 @@ function validateShape(shape: Shape3D) {
   }
 }
 
-function countSolids(shape: Shape3D) {
+export function countSolids(shape: Shape3D) {
   const solids = shape.solids
 
   try {

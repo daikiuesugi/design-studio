@@ -6,6 +6,10 @@ import type { CadMemorySnapshot } from './cadMemoryMetrics'
 
 import { useEffect, useRef, useState } from 'react'
 import type { CadMeshData } from './cadMesh'
+import type { CadStlExportResult } from './cadStlExport'
+import type { CadStepExportResult } from './cadStepExport'
+import type { StlValidationResult } from './stlValidation'
+import type { StlValidationTestReport } from './stlValidationTests'
 
 type TestKind =
   | 'box'
@@ -16,6 +20,10 @@ type TestKind =
   | 'failure' | 'stress' | 'stress-long'
   | 'worker-error-test'
   | 'timeout-test'
+  | 'stl-cube'
+  | 'stl-hole-plate'
+  | 'step-cube'
+  | 'step-hole-plate'
 type Status =
   | 'idle'
   | 'loading'
@@ -76,6 +84,18 @@ type KernelMessage =
       passed: boolean
     }
   | ({
+      type: 'step-result'
+      success: true
+    } & CadStepExportResult)
+  | ({
+      type: 'stl-result'
+      success: true
+      validation: StlValidationResult
+      validationDuration: number
+      negativeTests: StlValidationTestReport | null
+      passed: boolean
+    } & CadStlExportResult)
+  | ({
       type: 'stress-progress'
       success: true
     } & CadStressProgress)
@@ -89,9 +109,38 @@ type KernelMessage =
       message: string
     }
 
+type ExportDownload = {
+  filename: string
+  buffer: ArrayBuffer
+  mimeType: string
+}
+
 type TestResult = {
   lines: string[]
   passed: boolean | null
+  download?: ExportDownload
+}
+
+function downloadExportFile(file: ExportDownload) {
+  const blob = new Blob(
+    [file.buffer],
+    { type: file.mimeType },
+  )
+
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+
+  anchor.href = url
+  anchor.download = file.filename
+
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+
+  window.setTimeout(
+    () => URL.revokeObjectURL(url),
+    30000,
+  )
 }
 
 const buttonStyle = {
@@ -141,6 +190,30 @@ const shapeTests = [
     button: '異常系テストを実行する',
   },
   {
+    kind: 'stl-cube' as const,
+    title: 'STL出力テスト：20mm立方体',
+    description: '20 × 20 × 20mmの立方体を出力し、寸法・体積・閉じた形状を検証',
+    button: '立方体のSTLを生成する',
+  },
+  {
+    kind: 'stl-hole-plate' as const,
+    title: 'STL出力テスト：穴付き板',
+    description: '40 × 30 × 8mmの板と直径10mmの貫通穴を検証',
+    button: '穴付き板のSTLを生成する',
+  },
+  {
+    kind: 'step-cube' as const,
+    title: 'STEP出力・再読込テスト：20mm立方体',
+    description: 'STEPファイルによる正確な3D形状の復元を検証',
+    button: '立方体のSTEPを生成する',
+  },
+  {
+    kind: 'step-hole-plate' as const,
+    title: 'STEP出力・再読込テスト：穴付き板',
+    description: '貫通穴を持つ曲面形状の出力・復元を検証',
+    button: '穴付き板のSTEPを生成する',
+  },
+  {
     kind: 'stress' as const,
     title: '連続演算・メモリ負荷テスト',
     description: '5種類のCAD演算を合計525回実行',
@@ -168,6 +241,10 @@ const shapeTests = [
 
 function createEmptyResults(): Record<TestKind, TestResult> {
   return {
+    'stl-cube': { lines: [], passed: null },
+    'stl-hole-plate': { lines: [], passed: null },
+    'step-cube': { lines: [], passed: null },
+    'step-hole-plate': { lines: [], passed: null },
     stress: { lines: [], passed: null },
     'stress-long': { lines: [], passed: null },
     'worker-error-test': { lines: [], passed: null },
@@ -283,10 +360,15 @@ export default function CadKernelTest({
     kind: TestKind,
     lines: string[],
     passed: boolean | null,
+    download?: ExportDownload,
   ) {
     setTestResults((previous) => ({
       ...previous,
-      [kind]: { lines, passed },
+      [kind]: {
+        lines,
+        passed,
+        ...(download ? { download } : {}),
+      },
     }))
   }
 
@@ -511,7 +593,179 @@ export default function CadKernelTest({
           pendingTestRef.current = null
           setStatus('ready')
 
-} else if (data.type === 'stress-result') {
+} else if (data.type === 'stl-result') {
+          const kind =
+            data.kind === 'cube'
+              ? 'stl-cube'
+              : 'stl-hole-plate'
+
+          if (pendingTestRef.current !== kind) {
+            fail('STL出力要求と応答が一致しません。')
+            return
+          }
+
+          const v = data.validation
+
+          const transferPassed =
+            data.buffer instanceof ArrayBuffer &&
+            data.buffer.byteLength === data.fileSize &&
+            data.fileSize === 84 + v.triangleCount * 50
+
+          const passed =
+            data.passed &&
+            data.brep.passed &&
+            v.passed &&
+            transferPassed
+
+          updateTestResult(
+            kind,
+            [
+              `ファイル名: ${data.filename}`,
+              '出力形式: バイナリSTL',
+              '座標単位: mm換算（STL自体に単位情報なし）',
+              `ファイル容量: ${(data.fileSize / 1024).toFixed(2)} KB`,
+              `出力時間: ${data.exportDuration.toFixed(3)} ms`,
+              `独立検証時間: ${data.validationDuration.toFixed(3)} ms`,
+              `線形許容差: ${data.linearTolerance} mm`,
+              `角度許容差: ${data.angularTolerance} rad`,
+              `B-rep寸法・体積検証: ${data.brep.passed ? '合格' : '不合格'}`,
+              `幅: ${(v.max[0] - v.min[0]).toFixed(6)} mm`,
+              `奥行: ${(v.max[1] - v.min[1]).toFixed(6)} mm`,
+              `高さ: ${(v.max[2] - v.min[2]).toFixed(6)} mm`,
+              `三角形数: ${v.triangleCount}`,
+              `統合頂点数: ${v.vertexCount}`,
+              `辺数: ${v.edgeCount}`,
+              `連結成分数: ${v.connectedComponents}`,
+              `オイラー標数: ${v.eulerCharacteristic}（期待値: ${v.expectedEulerCharacteristic}）`,
+              `境界辺数: ${v.boundaryEdges}`,
+              `非多様体辺数: ${v.nonManifoldEdges}`,
+              `向き不整合辺数: ${v.inconsistentWindingEdges}`,
+              `退化三角形数: ${v.degenerateTriangles}`,
+              `不正法線数: ${v.invalidNormals}`,
+              `閉じたメッシュ: ${v.closed ? '合格' : '不合格'}`,
+              `理論体積: ${data.spec.expectedVolume.toFixed(6)} mm³`,
+              `STL近似体積: ${v.volume.toFixed(6)} mm³`,
+              `体積誤差率: ${v.volumeErrorPercent.toFixed(6)} %`,
+              `外接範囲最大誤差: ${v.maxBoundsError.toFixed(6)} mm`,
+              ...(data.negativeTests
+                ? [
+                    '― STL異常データ検証 ―',
+                    ...data.negativeTests.tests.map(
+                      (test) =>
+                        test.name + ': ' +
+                        (test.passed ? '合格' : '不合格') +
+                        '（' + test.detail + '）',
+                    ),
+                    '元STLデータの保護: ' +
+                      (data.negativeTests.originalPreserved
+                        ? '正常'
+                        : '異常'),
+                    '異常系テスト処理時間: ' +
+                      data.negativeTests.duration.toFixed(3) +
+                      ' ms',
+                    '異常系総合判定: ' +
+                      (data.negativeTests.passed
+                        ? '合格'
+                        : '不合格'),
+                  ]
+                : []),
+              `バッファ転送検証: ${transferPassed ? '合格' : '不合格'}`,
+              `総合判定: ${passed ? '合格' : '不合格'}`,
+            ],
+            passed,
+            passed
+              ? {
+                  filename: data.filename,
+                  buffer: data.buffer,
+                  mimeType: 'model/stl',
+                }
+              : undefined,
+          )
+
+          pendingTestRef.current = null
+          setStatus('ready')
+        } else if (data.type === 'step-result') {
+          const kind =
+            data.kind === 'cube'
+              ? 'step-cube'
+              : 'step-hole-plate'
+
+          if (pendingTestRef.current !== kind) {
+            fail('STEP出力要求と応答が一致しません。')
+            return
+          }
+
+          const restored = data.reimported
+
+          const transferPassed =
+            data.buffer instanceof ArrayBuffer &&
+            data.buffer.byteLength === data.fileSize &&
+            data.fileSize > 0
+
+          const passed =
+            data.passed &&
+            transferPassed
+
+          updateTestResult(
+            kind,
+            [
+              'ファイル名: ' + data.filename,
+              '出力形式: STEP',
+              '単位: mm',
+              'ファイル容量: ' +
+                (data.fileSize / 1024).toFixed(2) + ' KB',
+              '出力時間: ' +
+                data.exportDuration.toFixed(3) + ' ms',
+              '再読込時間: ' +
+                data.importDuration.toFixed(3) + ' ms',
+              'STEP基本形式検証: ' +
+                (data.formatPassed ? '合格' : '不合格'),
+              'mm単位宣言: ' +
+                (data.mmUnitDeclared ? '確認済み' : '未確認'),
+              '出力前B-rep検証: ' +
+                (data.original.passed ? '合格' : '不合格'),
+              '― STEP再読込結果 ―',
+              '幅: ' +
+                (restored.max[0] - restored.min[0]).toFixed(6) + ' mm',
+              '奥行: ' +
+                (restored.max[1] - restored.min[1]).toFixed(6) + ' mm',
+              '高さ: ' +
+                (restored.max[2] - restored.min[2]).toFixed(6) + ' mm',
+              '理論体積: ' +
+                data.spec.expectedVolume.toFixed(6) + ' mm³',
+              '出力前体積: ' +
+                data.original.volume.toFixed(6) + ' mm³',
+              '復元後体積: ' +
+                restored.volume.toFixed(6) + ' mm³',
+              '体積誤差: ' +
+                restored.volumeError.toFixed(9) + ' mm³',
+              '外接範囲最大誤差: ' +
+                restored.maxBoundsError.toFixed(9) + ' mm',
+              'ソリッド数: ' + restored.solidCount,
+              '復元後B-rep妥当性: ' +
+                (restored.valid ? '合格' : '不合格'),
+              '再読込精度検証: ' +
+                (restored.passed ? '合格' : '不合格'),
+              '元形状の保護: ' +
+                (data.originalPreserved ? '正常' : '異常'),
+              'バッファ転送検証: ' +
+                (transferPassed ? '合格' : '不合格'),
+              '総合判定: ' +
+                (passed ? '合格' : '不合格'),
+            ],
+            passed,
+            passed
+              ? {
+                  filename: data.filename,
+                  buffer: data.buffer,
+                  mimeType: 'model/step',
+                }
+              : undefined,
+          )
+
+          pendingTestRef.current = null
+          setStatus('ready')
+        } else if (data.type === 'stress-result') {
           const kind = pendingTestRef.current
 
           if (kind !== 'stress' && kind !== 'stress-long') return
@@ -645,7 +899,7 @@ export default function CadKernelTest({
       <h2>CAD形状計算エンジン検証</h2>
 
       <p style={{ color: '#94a3b8' }}>
-        Phase 00.4 / 00.5 / 00.6 / 00.7 - OpenCascade / WebAssembly / Three.js
+        Phase 00.4 / 00.5 / 00.6 / 00.7 / 00.10 - OpenCascade / WebAssembly / Three.js
       </p>
 
       <button
@@ -724,6 +978,7 @@ export default function CadKernelTest({
 
       {shapeTests.map((test) => {
         const result = testResults[test.kind]
+        const download = result.download
 
         const running =
           status === `testing-${test.kind}`
@@ -759,6 +1014,20 @@ export default function CadKernelTest({
                 ? '形状計算中...'
                 : test.button}
             </button>
+
+            {download && result.passed === true && (
+              <button
+                onClick={() => downloadExportFile(download)}
+                disabled={status !== 'ready'}
+                style={{
+                  ...buttonStyle,
+                  background: '#15803d',
+                  marginLeft: '8px',
+                }}
+              >
+                ファイルをダウンロード
+              </button>
+            )}
 
             {running && (
               <button
