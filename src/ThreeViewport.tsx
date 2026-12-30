@@ -329,6 +329,9 @@ export default function ThreeViewport({
               `描画フレーム数: ${frameTimes.length}`,
               `描画解像度: ${resolution.x} × ${resolution.y}`,
               `描画呼び出し数: ${renderer.info.render.calls}`,
+              `GPUジオメトリ数: ${renderer.info.memory.geometries}`,
+              `GPUテクスチャ数: ${renderer.info.memory.textures}`,
+              `シェーダープログラム数: ${renderer.info.programs?.length ?? '未取得'}`,
               `三角形数: ${renderer.info.render.triangles}`,
               `暫定30FPS目標: ${fps >= 30 ? '達成' : '未達'}`,
             ])

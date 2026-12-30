@@ -1,3 +1,5 @@
+import { runCadStressTest } from './cadStressTest'
+import { createCadMemoryTracker } from './cadMemoryMetrics'
 
 import initOpenCascade from 'replicad-opencascadejs'
 import { createCadMesh, type CadMeshData } from './cadMesh'
@@ -25,6 +27,10 @@ const worker = self as unknown as {
 
 let initialization: Promise<number> | null = null
 
+let memoryTracker: ReturnType<
+  typeof createCadMemoryTracker
+> | null = null
+
 function initializeKernel(): Promise<number> {
   if (!initialization) {
     initialization = (async () => {
@@ -36,9 +42,14 @@ function initializeKernel(): Promise<number> {
 
       setOC(oc)
 
+      memoryTracker = createCadMemoryTracker(
+        oc.wasmMemory,
+      )
+
       return performance.now() - start
     })().catch((error) => {
       initialization = null
+      memoryTracker = null
       throw error
     })
   }
@@ -121,6 +132,19 @@ function testShape(kind: 'box' | 'cylinder') {
     shape.delete()
   }
 }
+function postResult(
+  result: object,
+  transfer: ArrayBuffer[] = [],
+) {
+  worker.postMessage(
+    {
+      ...result,
+      memory: memoryTracker?.sample() ?? null,
+    },
+    transfer,
+  )
+}
+
 function postMeshResult(
   result: object & { mesh?: CadMeshData },
 ) {
@@ -135,17 +159,26 @@ function postMeshResult(
       ]
     : []
 
-  worker.postMessage(result, transfer)
+  postResult(result, transfer)
 }
 worker.onmessage = (event) => {
   const type = event.data.type
+
+  // 技術検証専用の異常発生処理
+  if (type === 'worker-error-test') {
+    throw new Error('検証用Worker実行エラー')
+  }
+
+  if (type === 'timeout-test') {
+    return
+  }
 
   void (async () => {
     try {
       const duration = await initializeKernel()
 
       if (type === 'initialize') {
-        worker.postMessage({
+        postResult({
           type: 'initialized',
           success: true,
           duration,
@@ -160,11 +193,42 @@ worker.onmessage = (event) => {
   postMeshResult(testCut())
 } else if (type === 'fillet') {
   postMeshResult(testFillet())
+} else if (type === 'stress' || type === 'stress-long') {
+  const tracker = memoryTracker
+
+  if (!tracker) {
+    throw new Error('メモリ計測機能が未初期化です')
+  }
+
+  const result = runCadStressTest(
+    [
+      { name: '直方体', run: () => testShape('box') },
+      { name: '円柱', run: () => testShape('cylinder') },
+      { name: '結合', run: testUnion },
+      { name: '切削', run: testCut },
+      { name: 'フィレット', run: testFillet },
+    ],
+    tracker.sample,
+    (progress) => {
+      worker.postMessage({
+        type: 'stress-progress',
+        success: true,
+        ...progress,
+      })
+    },
+    type === 'stress-long' ? 1000 : 100,
+  )
+
+  postResult({
+    type: 'stress-result',
+    success: true,
+    ...result,
+  })
 } else if (type === 'failure') {
-  worker.postMessage(testFailureRecovery())
+  postResult(testFailureRecovery())
 }
     } catch (error: unknown) {
-      worker.postMessage({
+      postResult({
         type: 'error',
         success: false,
         request: type,

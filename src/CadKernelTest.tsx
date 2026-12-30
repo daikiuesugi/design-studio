@@ -1,3 +1,8 @@
+import type {
+  CadStressProgress,
+  CadStressResult,
+} from './cadStressTest'
+import type { CadMemorySnapshot } from './cadMemoryMetrics'
 
 import { useEffect, useRef, useState } from 'react'
 import type { CadMeshData } from './cadMesh'
@@ -8,12 +13,15 @@ type TestKind =
   | 'union'
   | 'cut'
   | 'fillet'
-  | 'failure'
+  | 'failure' | 'stress' | 'stress-long'
+  | 'worker-error-test'
+  | 'timeout-test'
 type Status =
   | 'idle'
   | 'loading'
   | 'ready'
   | 'error'
+  | 'cancelled'
   | `testing-${TestKind}`
 
 type KernelMessage =
@@ -67,6 +75,14 @@ type KernelMessage =
       recoveryDuration: number
       passed: boolean
     }
+  | ({
+      type: 'stress-progress'
+      success: true
+    } & CadStressProgress)
+  | ({
+      type: 'stress-result'
+      success: true
+    } & CadStressResult)
   | {
       type: 'error'
       success: false
@@ -124,10 +140,38 @@ const shapeTests = [
     description: '異常な加工結果の拒否・元の形状の維持・再演算を検証',
     button: '異常系テストを実行する',
   },
+  {
+    kind: 'stress' as const,
+    title: '連続演算・メモリ負荷テスト',
+    description: '5種類のCAD演算を合計525回実行',
+    button: '連続演算テストを開始する',
+  },
+  {
+    kind: 'stress-long' as const,
+    title: '長時間連続演算テスト',
+    description: '5種類のCAD演算を合計5025回実行',
+    button: '長時間テストを開始する',
+  },
+  {
+    kind: 'worker-error-test' as const,
+    title: 'Worker異常検知テスト',
+    description: '意図的にWorkerの実行エラーを発生させる',
+    button: '検証用エラーを発生させる',
+  },
+  {
+    kind: 'timeout-test' as const,
+    title: 'タイムアウト検知テスト',
+    description: '2秒間応答がない状態を再現する',
+    button: 'タイムアウトを検証する',
+  },
 ]
 
 function createEmptyResults(): Record<TestKind, TestResult> {
   return {
+    stress: { lines: [], passed: null },
+    'stress-long': { lines: [], passed: null },
+    'worker-error-test': { lines: [], passed: null },
+    'timeout-test': { lines: [], passed: null },
     box: { lines: [], passed: null },
     cylinder: { lines: [], passed: null },
     union: { lines: [], passed: null },
@@ -201,6 +245,10 @@ export default function CadKernelTest({
   const timeoutRef = useRef<number | null>(null)
   const pendingTestRef = useRef<TestKind | null>(null)
 
+  const [memory, setMemory] = useState<
+    CadMemorySnapshot | null
+  >(null)
+
   const [status, setStatus] = useState<Status>('idle')
   const [results, setResults] = useState<string[]>([])
   const [testResults, setTestResults] = useState(
@@ -211,10 +259,15 @@ export default function CadKernelTest({
 
   useEffect(() => {
     return () => {
-      workerRef.current?.terminate()
+      const worker = workerRef.current
+
+      workerRef.current = null
+      pendingTestRef.current = null
+      worker?.terminate()
 
       if (timeoutRef.current !== null) {
         window.clearTimeout(timeoutRef.current)
+        timeoutRef.current = null
       }
     }
   }, [])
@@ -252,9 +305,12 @@ export default function CadKernelTest({
 
     pendingTestRef.current = null
 
-    workerRef.current?.terminate()
-    workerRef.current = null
+    const failedWorker = workerRef.current
 
+    workerRef.current = null
+    failedWorker?.terminate()
+
+    setMemory(null)
     setStatus('error')
     setResults([
       'CAD計算エンジン: エラー',
@@ -262,8 +318,45 @@ export default function CadKernelTest({
     ])
   }
 
+  function cancelCalculation() {
+    if (status !== 'loading' && !isTesting) return
+
+    clearTimer()
+
+    const kind = pendingTestRef.current
+    pendingTestRef.current = null
+
+    const worker = workerRef.current
+    workerRef.current = null
+    worker?.terminate()
+
+    if (kind !== null) {
+      updateTestResult(
+        kind,
+        [
+          '処理を中断しました。',
+          '再初期化後に再実行してください。',
+        ],
+        null,
+      )
+    }
+
+    setMemory(null)
+    setStatus('cancelled')
+
+    setResults([
+      'CAD計算エンジン: 中断により停止',
+      '再初期化してください。',
+      '最後の正常な3Dモデルは維持されます。',
+    ])
+  }
+
   function initializeKernel(start: number) {
-    workerRef.current?.terminate()
+    setMemory(null)
+    const previousWorker = workerRef.current
+
+    workerRef.current = null
+    previousWorker?.terminate()
     clearTimer()
 
     pendingTestRef.current = null
@@ -281,13 +374,37 @@ export default function CadKernelTest({
       workerRef.current = worker
 
       worker.onmessage = (
-        event: MessageEvent<KernelMessage>,
+        event: MessageEvent<
+          KernelMessage & {
+            memory?: CadMemorySnapshot | null
+          }
+        >,
       ) => {
         if (workerRef.current !== worker) return
 
-        clearTimer()
-
         const data = event.data
+
+        setMemory(data.memory ?? null)
+
+        if (data.type === 'stress-progress') {
+          const kind = pendingTestRef.current
+
+          if (kind !== 'stress' && kind !== 'stress-long') return
+
+          updateTestResult(
+            kind,
+            [
+              '連続演算を実行しています...',
+              `進捗: ${data.completedOperations} / ${data.plannedOperations} 回`,
+              `現在確保容量: ${(data.memory.capacityBytes / 1024 ** 2).toFixed(2)} MiB`,
+            ],
+            null,
+          )
+
+          return
+        }
+
+        clearTimer()
 
         if (data.type === 'initialized') {
           const totalDuration =
@@ -394,7 +511,38 @@ export default function CadKernelTest({
           pendingTestRef.current = null
           setStatus('ready')
 
-} else if (data.type === 'failure-result') {
+} else if (data.type === 'stress-result') {
+          const kind = pendingTestRef.current
+
+          if (kind !== 'stress' && kind !== 'stress-long') return
+
+          const growthBytes = data.afterWarmupBytes === null
+            ? null
+            : data.endCapacityBytes - data.afterWarmupBytes
+
+          updateTestResult(
+            kind,
+            [
+              `実行回数: ${data.completedOperations} / ${data.plannedOperations} 回`,
+              `失敗回数: ${data.failedOperations}`,
+              `最初の失敗: ${data.firstFailure ?? 'なし'}`,
+              `開始時確保容量: ${(data.startCapacityBytes / 1024 ** 2).toFixed(2)} MiB`,
+              `ウォームアップ後: ${data.afterWarmupBytes === null ? '未計測' : (data.afterWarmupBytes / 1024 ** 2).toFixed(2) + ' MiB'}`,
+              `終了時確保容量: ${(data.endCapacityBytes / 1024 ** 2).toFixed(2)} MiB`,
+              `最大確保容量: ${(data.peakCapacityBytes / 1024 ** 2).toFixed(2)} MiB`,
+              `本計測中の容量増加: ${growthBytes === null ? '未計測' : (growthBytes / 1024 ** 2).toFixed(2) + ' MiB'}`,
+              `全体処理時間: ${(data.duration / 1000).toFixed(2)} 秒`,
+              `平均演算処理時間: ${data.averageOperationDuration.toFixed(2)} ms`,
+              `最大演算処理時間: ${data.maxOperationDuration.toFixed(2)} ms`,
+              `暫定メモリ停止基準: ${data.memoryLimitExceeded ? '超過' : '範囲内'}`,
+              `総合判定: ${data.passed ? '合格' : '不合格'}`,
+            ],
+            data.passed,
+          )
+
+          pendingTestRef.current = null
+          setStatus('ready')
+        } else if (data.type === 'failure-result') {
   updateTestResult(
     'failure',
     [
@@ -419,6 +567,12 @@ export default function CadKernelTest({
   fail(data.message)
 }
 
+      }
+
+      worker.onmessageerror = () => {
+        if (workerRef.current !== worker) return
+
+        fail('Workerの応答データを受信できませんでした。')
       }
 
       worker.onerror = (event) => {
@@ -462,7 +616,11 @@ export default function CadKernelTest({
 
     timeoutRef.current = window.setTimeout(() => {
       fail('形状計算がタイムアウトしました。')
-    }, 30000)
+    }, kind === 'timeout-test'
+      ? 2000
+      : (kind === 'stress' || kind === 'stress-long')
+        ? 300000
+        : 30000)
 
     try {
       worker.postMessage({ type: kind })
@@ -487,7 +645,7 @@ export default function CadKernelTest({
       <h2>CAD形状計算エンジン検証</h2>
 
       <p style={{ color: '#94a3b8' }}>
-        Phase 00.4 / 00.5 / 00.6 - OpenCascade / WebAssembly / Three.js
+        Phase 00.4 / 00.5 / 00.6 / 00.7 - OpenCascade / WebAssembly / Three.js
       </p>
 
       <button
@@ -503,10 +661,23 @@ export default function CadKernelTest({
           ? '初期化中...'
           : status === 'ready' || isTesting
             ? '初期化完了'
-            : status === 'error'
+            : status === 'error' || status === 'cancelled'
               ? '再起動する'
               : 'CAD計算エンジンを起動する'}
       </button>
+
+      {(status === 'loading' || isTesting) && (
+        <button
+          onClick={cancelCalculation}
+          style={{
+            ...buttonStyle,
+            background: '#b91c1c',
+            marginLeft: '8px',
+          }}
+        >
+          処理を中断する
+        </button>
+      )}
 
       <div
         style={{
@@ -523,6 +694,33 @@ export default function CadKernelTest({
           <p key={line}>{line}</p>
         ))}
       </div>
+
+      <section
+        style={{
+          marginTop: '24px',
+          padding: '16px',
+          background: '#1e293b',
+          borderRadius: '8px',
+        }}
+      >
+        <h3>WebAssemblyメモリ計測</h3>
+
+        {memory ? (
+          <div>
+            <p>初期確保容量: {(memory.initialCapacityBytes / 1024 ** 2).toFixed(2)} MiB</p>
+            <p>現在確保容量: {(memory.capacityBytes / 1024 ** 2).toFixed(2)} MiB</p>
+            <p>最大確保容量: {(memory.peakCapacityBytes / 1024 ** 2).toFixed(2)} MiB</p>
+            <p>容量増加の観測回数: {memory.growthEvents}</p>
+            <p>計測回数: {memory.sampleCount}</p>
+          </div>
+        ) : (
+          <p>メモリ情報は未取得です。</p>
+        )}
+
+        <p style={{ color: '#94a3b8', fontSize: '14px' }}>
+          直近の計測結果です。確保容量は実際の使用量とは異なります。
+        </p>
+      </section>
 
       {shapeTests.map((test) => {
         const result = testResults[test.kind]
@@ -561,6 +759,19 @@ export default function CadKernelTest({
                 ? '形状計算中...'
                 : test.button}
             </button>
+
+            {running && (
+              <button
+                onClick={cancelCalculation}
+                style={{
+                  ...buttonStyle,
+                  background: '#b91c1c',
+                  marginLeft: '8px',
+                }}
+              >
+                処理を中断する
+              </button>
+            )}
 
             <div
               style={{
