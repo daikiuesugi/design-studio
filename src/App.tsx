@@ -1,3 +1,4 @@
+import SketchConstraintTest from './SketchConstraintTest'
 import type { CadMeshData } from './cadMesh'
 import { useState } from 'react'
 import { REVISION } from 'three'
@@ -84,7 +85,8 @@ function App() {
         ))}
       </section>
             <ThreeViewport mesh={cadMesh} />
-            <CadKernelTest onMesh={setCadMesh} />
+            <SketchConstraintTest />
+      <CadKernelTest onMesh={setCadMesh} />
     </main>
   )
 }
